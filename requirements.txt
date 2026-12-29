@@ -1,0 +1,6 @@
+opencv-python-headless>=4.8.0
+Pillow>=10.0.0
+numpy>=1.24.0
+# Native iPhone HEIC/HEIF support on Linux/Windows/macOS
+# (macOS also automatically falls back to built-in `sips` if omitted)
+pillow-heif>=0.16.0

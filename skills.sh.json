@@ -1,0 +1,28 @@
+{
+  "name": "portrait-darkroom",
+  "version": "2.2.0",
+  "description": "100% local, deterministic portrait burst culling and Lightroom-grade V2.1 float32 darkroom color grading CLI with offline YuNet face detection, HEIC support, multi-burst grouping, and shareable PS1 recipe codes.",
+  "author": "henrymeihao",
+  "license": "MIT",
+  "repository": "https://github.com/henrymeihao/portrait-darkroom-skill",
+  "entry": "SKILL.md",
+  "cli": "scripts/cli.py",
+  "runtime": "python>=3.9",
+  "tags": [
+    "photography",
+    "portrait",
+    "culling",
+    "color-grading",
+    "darkroom",
+    "opencv",
+    "heic",
+    "local-first"
+  ],
+  "compatible_agents": [
+    "claude-code",
+    "codex",
+    "antigravity",
+    "cursor",
+    "openclaw"
+  ]
+}
