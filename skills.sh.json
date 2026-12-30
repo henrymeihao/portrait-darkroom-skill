@@ -1,6 +1,6 @@
 {
   "name": "portrait-darkroom",
-  "version": "2.2.0",
+  "version": "2.2.1",
   "description": "100% local, deterministic portrait burst culling and Lightroom-grade V2.1 float32 darkroom color grading CLI with offline YuNet face detection, HEIC support, multi-burst grouping, and shareable PS1 recipe codes.",
   "author": "henrymeihao",
   "license": "MIT",

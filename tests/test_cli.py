@@ -529,6 +529,33 @@ class TestPortraitDarkroomCLI(unittest.TestCase):
         self.assertIn("pip install -r", proc2.stderr)
         self.assertNotIn("Traceback", proc2.stderr)
 
+    def test_14_flushed_skin_no_pink_blotch_regression(self) -> None:
+        sys.path.insert(0, str(CLI_PATH.parent))
+        import portrait_studio as ps
+
+        # High-luminance slightly flushed pinkish skin (hue ~355 deg, RGB 224,194,192 -> BGR 192,194,224)
+        bgr = np.zeros((64, 64, 3), dtype=np.uint8)
+        bgr[:, :] = (112, 117, 115)
+        bgr[14:48, 16:48] = (192, 194, 224)
+        skin_mask = np.zeros((64, 64), dtype=np.float32)
+        skin_mask[14:48, 16:48] = 1.0
+
+        rgb_in = bgr[..., ::-1].astype(np.float32) / 255.0
+        for preset_key in ("warm_film", "fuji_classic_chrome"):
+            cfg = ps.PRESET_RECIPES[preset_key]["recipe"]
+            out_hsl = ps._apply_hsl(rgb_in, cfg["hsl"], skin_mask, True)
+            out_vib = ps._apply_vibrance_and_saturation(out_hsl, cfg.get("vibrance", 0.0), cfg.get("saturation", 0.0), skin_mask)
+            r_in, g_in = float(rgb_in[28, 32, 0]) * 255.0, float(rgb_in[28, 32, 1]) * 255.0
+            r_out, g_out = float(out_vib[28, 32, 0]) * 255.0, float(out_vib[28, 32, 1]) * 255.0
+            self.assertLessEqual(
+                (r_out - g_out) - (r_in - g_in),
+                8.0,
+                f"{preset_key} spiked R-G on flushed skin: orig={r_in-g_in:.1f}, out={r_out-g_out:.1f}",
+            )
+        # Soft Korean must preserve natural skin micro-texture (zero blur)
+        self.assertEqual(ps.PRESET_RECIPES["soft_korean"]["recipe"].get("clarity", 0), 0)
+        self.assertEqual(ps.PRESET_RECIPES["soft_korean"]["recipe"].get("texture", 0), 0)
+
 
 if __name__ == "__main__":
     unittest.main()

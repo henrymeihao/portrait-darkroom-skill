@@ -48,7 +48,7 @@ import cv2
 import numpy as np
 from PIL import ExifTags, Image, ImageDraw, ImageFont, ImageOps
 
-__version__ = "2.2.0"
+__version__ = "2.2.1"
 
 # ---------------------------------------------------------------------------
 # HEIC / HEIF Support (pillow-heif primary, macOS `sips` zero-install fallback)
@@ -273,22 +273,22 @@ PRESET_RECIPES: dict[str, dict[str, Any]] = {
             "contrast": 10,
             "blacks": 6,
             "fade": 12,
-            "temperature": 12,
+            "temperature": 10,
             "tint": 3,
-            "vibrance": 12,
+            "vibrance": 10,
             "hsl": {
-                "red": {"hue": -8, "saturation": -10, "luminance": -16},
-                "orange": {"luminance": 10, "saturation": -6},
-                "yellow": {"hue": -10, "saturation": -14},
+                "red": {"hue": -4, "saturation": -8, "luminance": -10},
+                "orange": {"luminance": 7, "saturation": -6},
+                "yellow": {"hue": -8, "saturation": -14},
             },
             "split_tone": {
                 "highlights_hue": 42,
-                "highlights_sat": 12,
+                "highlights_sat": 10,
                 "shadows_hue": 208,
                 "shadows_sat": 8,
             },
-            "face_brighten": 0.44,
-            "face_warmth": 0.08,
+            "face_brighten": 0.40,
+            "face_warmth": 0.04,
             "vignette": -14,
             "grain": 15,
         },
@@ -330,25 +330,25 @@ PRESET_RECIPES: dict[str, dict[str, Any]] = {
         "label": "Soft Korean Skin",
         "description": "明亮清透水光肤感、柔化局部生硬反差、干净微粉白皙气质",
         "recipe": {
-            "exposure": 0.22,
-            "contrast": -6,
-            "highlights": -24,
-            "shadows": 28,
-            "whites": 10,
-            "temperature": -6,
-            "tint": 6,
-            "vibrance": 6,
+            "exposure": 0.14,
+            "contrast": -5,
+            "highlights": -26,
+            "shadows": 22,
+            "whites": 4,
+            "temperature": -5,
+            "tint": 2,
+            "vibrance": 4,
             "saturation": -4,
             "hsl": {
-                "red": {"saturation": -6, "luminance": 6},
-                "orange": {"hue": -2, "saturation": -14, "luminance": 18},
-                "yellow": {"saturation": -24, "luminance": 6},
+                "red": {"saturation": -6, "luminance": 3},
+                "orange": {"hue": -2, "saturation": -10, "luminance": 8},
+                "yellow": {"saturation": -20, "luminance": 4},
             },
-            "clarity": -8,
-            "texture": -4,
-            "sharpen": 10,
-            "face_brighten": 0.48,
-            "face_warmth": 0.02,
+            "clarity": 0,
+            "texture": 0,
+            "sharpen": 8,
+            "face_brighten": 0.36,
+            "face_warmth": 0.0,
         },
     },
     "kodak_portra": {
@@ -1912,10 +1912,9 @@ def _apply_hsl(
     chroma_gate = _smoothstep(0.02, 0.14, chroma)
     del chroma
 
-    orange_explicit = _has_active_band(hsl_cfg, "orange")
     skin_atten: np.ndarray | None = None
-    if protect_skin_in_hsl and (not orange_explicit) and skin_protect_mask is not None:
-        skin_atten = 1.0 - 0.85 * skin_protect_mask
+    if protect_skin_in_hsl and skin_protect_mask is not None:
+        skin_atten = 1.0 - 0.88 * skin_protect_mask
 
     d_hue = np.zeros_like(h)
     d_sat = np.zeros_like(s)
@@ -1947,11 +1946,25 @@ def _apply_hsl(
         np.clip(lum + 0.55 * d_lum * (1.0 - lum) * np.sqrt(np.clip(lum * 2.0, 0.0, 1.0)), 0.0, 1.0),
         np.clip(lum * (1.0 + 0.65 * d_lum), 0.0, 1.0),
     )
-    del h, s, lum, chroma_gate, d_hue, d_sat, d_lum
+    # Prevent HSL darkening of high-luminance skin from inflating RGB chroma into pink blotches.
+    orig_c_factor = 1.0 - np.abs(2.0 * lum - 1.0)
+    new_c_factor = 1.0 - np.abs(2.0 * l_new - 1.0)
+    chroma_cap = np.where(
+        (d_lum < -1e-6) & (new_c_factor > orig_c_factor + 1e-4),
+        orig_c_factor / np.maximum(new_c_factor, 1e-4),
+        1.0,
+    )
+    s_new = np.clip(s_new * chroma_cap, 0.0, 1.0)
+    del h, s, lum, chroma_gate, d_hue, d_sat, d_lum, orig_c_factor, new_c_factor, chroma_cap
     return _hsl_to_rgb(h_new, s_new, l_new)
 
 
-def _apply_vibrance_and_saturation(rgb: np.ndarray, vibrance: float, saturation: float) -> np.ndarray:
+def _apply_vibrance_and_saturation(
+    rgb: np.ndarray,
+    vibrance: float,
+    saturation: float,
+    skin_protect_mask: np.ndarray | None = None,
+) -> np.ndarray:
     if abs(vibrance) > 1e-6:
         v = vibrance * 0.01
         bgr_f = rgb[..., ::-1]
@@ -1960,9 +1973,12 @@ def _apply_vibrance_and_saturation(rgb: np.ndarray, vibrance: float, saturation:
         s = hsv[..., 1]
 
         if v > 0.0:
-            skin_dist = np.abs(np.mod(h_deg - 26.0 + 180.0, 360.0) - 180.0)
-            skin_w = 0.5 * (1.0 + np.cos(np.pi * np.clip(skin_dist / 24.0, 0.0, 1.0)))
-            skin_atten = 1.0 - 0.65 * skin_w
+            # Guard 340 deg .. 52 deg so flushed pinkish nose/forehead skin is also protected.
+            skin_dist = np.abs(np.mod(h_deg - 16.0 + 180.0, 360.0) - 180.0)
+            skin_w = 0.5 * (1.0 + np.cos(np.pi * np.clip(skin_dist / 36.0, 0.0, 1.0)))
+            if skin_protect_mask is not None:
+                skin_w = np.maximum(skin_w, 0.85 * skin_protect_mask)
+            skin_atten = 1.0 - 0.78 * skin_w
             sat_room = np.power(1.0 - s, 1.3) * np.clip(s / 0.05, 0.0, 1.0)
             hsv[..., 1] = np.clip(s + v * 0.55 * sat_room * skin_atten, 0.0, 1.0)
         else:
@@ -2153,8 +2169,7 @@ def develop_image(
     need_bg_exposure = abs(background_exposure) > 1e-6
     need_hsl_skin_protect = (
         protect_skin_in_hsl
-        and (not _has_active_band(hsl_cfg, "orange"))
-        and (_has_active_band(hsl_cfg, "red") or _has_active_band(hsl_cfg, "yellow"))
+        and (_has_active_band(hsl_cfg, "red") or _has_active_band(hsl_cfg, "yellow") or vibrance > 1e-6)
     )
 
     all_faces: list[dict[str, Any]] = []
@@ -2295,12 +2310,12 @@ def develop_image(
     # --- Stage 3: 8-Band Lightroom HSL ---
     if hsl_cfg:
         rgb = _apply_hsl(rgb, hsl_cfg, skin_protect_mask, protect_skin_in_hsl)
-    del skin_protect_mask
     if is_large:
         gc.collect()
 
     # --- Stage 4: Global Vibrance & Saturation ---
-    rgb = _apply_vibrance_and_saturation(rgb, vibrance, saturation)
+    rgb = _apply_vibrance_and_saturation(rgb, vibrance, saturation, skin_protect_mask)
+    del skin_protect_mask
 
     # --- Stage 5 & 6: Shared CIELAB Split Tone + Clarity + Texture + Sharpen ---
     rgb = _apply_lab_stage(rgb, split_tone, clarity, texture, sharpen)

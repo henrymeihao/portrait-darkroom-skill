@@ -40,7 +40,7 @@ _SKILL_DIR = os.path.dirname(_SCRIPT_DIR)
 if _SCRIPT_DIR not in sys.path:
     sys.path.insert(0, _SCRIPT_DIR)
 
-_CLI_VERSION = "2.2.0"
+_CLI_VERSION = "2.2.1"
 
 _REQUIRED_PACKAGES: tuple[tuple[str, str], ...] = (
     ("cv2", "opencv-python-headless"),
